@@ -443,4 +443,27 @@ FROM ( SELECT PC_Patch(PC_MakePoint(1, ARRAY[-1,0,4862413,1])) p ) foo;
 SELECT pc_astext(PC_MakePatch(1, ARRAY[-1,0,5,1, -1,0,6,1, -1,0,7,1]));
 
 
+-- test the WKB of a dimensional patch of pcid 1 against its dimensions:
+-- little endian, pcid 1, dimensional, 2 points, then X, Y, Z uncompressed
+-- (8 bytes each) and Intensity uncompressed (4 bytes)
+SELECT PC_AsText((
+  '0101000000010000000200000000080000000200000002000000'
+  '00080000000300000003000000000800000005000000050000000004000000'
+  '06000800')::pcpatch);
+-- X run-length, one run of 1 point where the patch holds 2
+SELECT ('01010000000100000002000000010500000001020000000008000000'
+  '030000000300000000080000000500000005000000000400000006000800')::pcpatch;
+-- the WKB ends within the last dimension
+SELECT ('0101000000010000000200000000080000000200000002000000'
+  '00080000000300000003000000000800000005000000050000000004000000'
+  '060008')::pcpatch;
+-- a byte follows the last dimension
+SELECT ('0101000000010000000200000000080000000200000002000000'
+  '00080000000300000003000000000800000005000000050000000004000000'
+  '0600080000')::pcpatch;
+-- the WKB ends within its header
+SELECT '0101000000'::pcpatch;
+SELECT '0101'::pcpoint;
+
+
 TRUNCATE pointcloud_formats;
