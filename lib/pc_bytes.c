@@ -1725,9 +1725,10 @@ void pc_bytes_run_length_to_ptr(uint8_t *buf, PCBYTES pcb, int n)
     /* Mask for just the unique parts */                                       \
     uint##N##_t mask = 0xFFFFFFFFFFFFFFFF >> (64 - nbits);                     \
                                                                                \
-    uint##N##_t bitoffset = n * nbits;                                         \
+    /* The offset of a point in bits outgrows a word of the dimension */       \
+    size_t bitoffset = (size_t)n * nbits;                                      \
     bytes_ptr += bitoffset / N;                                                \
-    int shift = N - (bitoffset % N) - nbits;                                   \
+    int shift = N - (int)(bitoffset % N) - (int)nbits;                         \
                                                                                \
     uint##N##_t res = commonvalue;                                             \
     uint##N##_t val = *bytes_ptr;                                              \
