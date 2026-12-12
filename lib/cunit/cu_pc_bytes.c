@@ -372,6 +372,78 @@ static void test_sigbits_encoding()
 }
 
 /*
+ * A significant-bits dimension holding no unique bit reads as its common
+ * value, without shifting a word by its full width.
+ */
+static void test_sigbits_no_unique_bits()
+{
+  PCBYTES pcb, epcb, pcb2;
+  uint32_t count;
+  uint32_t *bytes32;
+  uint64_t *bytes64;
+  uint32_t val32;
+  uint64_t val64;
+
+  /* Encoded 32-bit dimension: no unique bit, common value 8, then a word
+   * of values with every bit set */
+  bytes32 = (uint32_t[]){0, 8, 0xFFFFFFFF};
+  pcb = initbytes((uint8_t *)bytes32, 3 * 4, PC_INT32);
+  pcb.npoints = 2;
+  pcb.compression = PC_DIM_SIGBITS;
+  pcb2 = pc_bytes_sigbits_decode(pcb);
+  CU_ASSERT_EQUAL(((uint32_t *)pcb2.bytes)[0], 8);
+  CU_ASSERT_EQUAL(((uint32_t *)pcb2.bytes)[1], 8);
+  pc_bytes_free(pcb2);
+  pc_bytes_sigbits_to_ptr((uint8_t *)&val32, pcb, 1);
+  CU_ASSERT_EQUAL(val32, 8);
+
+  /* Encoded 64-bit dimension: no unique bit, common value 16 */
+  bytes64 = (uint64_t[]){0, 16, 0xFFFFFFFFFFFFFFFF};
+  pcb = initbytes((uint8_t *)bytes64, 3 * 8, PC_INT64);
+  pcb.npoints = 2;
+  pcb.compression = PC_DIM_SIGBITS;
+  pcb2 = pc_bytes_sigbits_decode(pcb);
+  CU_ASSERT_EQUAL(((uint64_t *)pcb2.bytes)[0], 16);
+  CU_ASSERT_EQUAL(((uint64_t *)pcb2.bytes)[1], 16);
+  pc_bytes_free(pcb2);
+  pc_bytes_sigbits_to_ptr((uint8_t *)&val64, pcb, 1);
+  CU_ASSERT_EQUAL(val64, 16);
+
+  /* Every bit common: the encoder writes no unique bit */
+  bytes32 = (uint32_t[]){7, 7, 7};
+  pcb = initbytes((uint8_t *)bytes32, 3 * 4, PC_INT32);
+  epcb = pc_bytes_sigbits_encode(pcb);
+  CU_ASSERT_EQUAL(((uint32_t *)epcb.bytes)[0], 0);
+  CU_ASSERT_EQUAL(((uint32_t *)epcb.bytes)[1], 7);
+  pcb2 = pc_bytes_sigbits_decode(epcb);
+  pc_bytes_free(epcb);
+  CU_ASSERT_EQUAL(((uint32_t *)pcb2.bytes)[0], 7);
+  CU_ASSERT_EQUAL(((uint32_t *)pcb2.bytes)[2], 7);
+  pc_bytes_free(pcb2);
+
+  bytes64 = (uint64_t[]){7, 7, 7};
+  pcb = initbytes((uint8_t *)bytes64, 3 * 8, PC_INT64);
+  epcb = pc_bytes_sigbits_encode(pcb);
+  CU_ASSERT_EQUAL(((uint64_t *)epcb.bytes)[0], 0);
+  CU_ASSERT_EQUAL(((uint64_t *)epcb.bytes)[1], 7);
+  pcb2 = pc_bytes_sigbits_decode(epcb);
+  pc_bytes_free(epcb);
+  CU_ASSERT_EQUAL(((uint64_t *)pcb2.bytes)[0], 7);
+  CU_ASSERT_EQUAL(((uint64_t *)pcb2.bytes)[2], 7);
+  pc_bytes_free(pcb2);
+
+  /* No bit common: the common value is 0 */
+  bytes32 = (uint32_t[]){0, 0x80000000};
+  pcb = initbytes((uint8_t *)bytes32, 2 * 4, PC_INT32);
+  CU_ASSERT_EQUAL(pc_bytes_sigbits_count_32(&pcb, &count), 0);
+  CU_ASSERT_EQUAL(count, 0);
+  bytes64 = (uint64_t[]){0, 0x8000000000000000};
+  pcb = initbytes((uint8_t *)bytes64, 2 * 8, PC_INT64);
+  CU_ASSERT_EQUAL(pc_bytes_sigbits_count_64(&pcb, &count), 0);
+  CU_ASSERT_EQUAL(count, 0);
+}
+
+/*
  * Encode and decode a byte stream. Data matches?
  */
 static void test_zlib_encoding()
@@ -518,10 +590,13 @@ static void test_uncompressed_filter()
 
 /* REGISTER ***********************************************************/
 
-CU_TestInfo bytes_tests[] = {
-    PC_TEST(test_run_length_encoding), PC_TEST(test_sigbits_encoding),
-    PC_TEST(test_zlib_encoding),       PC_TEST(test_rle_filter),
-    PC_TEST(test_uncompressed_filter), CU_TEST_INFO_NULL};
+CU_TestInfo bytes_tests[] = {PC_TEST(test_run_length_encoding),
+                             PC_TEST(test_sigbits_encoding),
+                             PC_TEST(test_sigbits_no_unique_bits),
+                             PC_TEST(test_zlib_encoding),
+                             PC_TEST(test_rle_filter),
+                             PC_TEST(test_uncompressed_filter),
+                             CU_TEST_INFO_NULL};
 
 CU_SuiteInfo bytes_suite = {.pName = "bytes",
                             .pInitFunc = init_suite,
