@@ -371,6 +371,125 @@ static void test_sigbits_encoding()
   pc_bytes_free(pcb2);
 }
 
+/* Reverse the bytes of each word of size bytes in the buffer */
+static void reverse_words(uint8_t *bytes, size_t nbytes, size_t size)
+{
+  size_t w, n;
+  uint8_t tmp;
+  for (w = 0; w + size <= nbytes; w += size)
+    for (n = 0; n < size / 2; n++)
+    {
+      tmp = bytes[w + n];
+      bytes[w + n] = bytes[w + size - n - 1];
+      bytes[w + size - n - 1] = tmp;
+    }
+}
+
+/*
+ * The bytes a machine of the other byte order writes for the values of the
+ * uncompressed native bytes under the compression, built without
+ * pc_bytes_flip_endian
+ */
+static PCBYTES other_order_bytes(const PCBYTES *native, int compression)
+{
+  size_t size = pc_interpretation_size(native->interpretation);
+  PCBYTES rev = *native, out;
+  uint8_t *p, *end;
+
+  rev.bytes = pcalloc(native->size);
+  memcpy(rev.bytes, native->bytes, native->size);
+  rev.readonly = PC_FALSE;
+  reverse_words(rev.bytes, rev.size, size);
+  switch (compression)
+  {
+  case PC_DIM_NONE:
+    return rev;
+  case PC_DIM_ZLIB:
+    out = pc_bytes_zlib_encode(rev);
+    break;
+  case PC_DIM_SIGBITS:
+    out = pc_bytes_sigbits_encode(*native);
+    reverse_words(out.bytes, out.size, size);
+    break;
+  default: /* PC_DIM_RLE */
+    out = pc_bytes_run_length_encode(*native);
+    p = out.bytes;
+    end = out.bytes + out.size;
+    while (p < end)
+    {
+      reverse_words(p + 1, size, size);
+      p += 1 + size;
+    }
+    break;
+  }
+  pc_bytes_free(rev);
+  return out;
+}
+
+/*
+ * A dimension written in the other byte order reads back as its values, for
+ * every interpretation and every compression
+ */
+static void test_flip_endian_every_dimension()
+{
+  static const uint32_t interps[] = {PC_INT8,  PC_UINT8,  PC_INT16, PC_UINT16,
+                                     PC_INT32, PC_UINT32, PC_INT64, PC_UINT64,
+                                     PC_FLOAT, PC_DOUBLE};
+  static const int compressions[] = {PC_DIM_NONE, PC_DIM_RLE, PC_DIM_SIGBITS,
+                                     PC_DIM_ZLIB};
+  const uint32_t npoints = 40;
+  uint32_t i, k, c, nfail = 0;
+
+  for (k = 0; k < sizeof(interps) / sizeof(interps[0]); k++)
+  {
+    size_t size = pc_interpretation_size(interps[k]);
+    PCBYTES native;
+    PCDIMENSION dim;
+
+    native.size = npoints * size;
+    native.npoints = npoints;
+    native.interpretation = interps[k];
+    native.compression = PC_DIM_NONE;
+    native.readonly = PC_FALSE;
+    native.bytes = pcalloc(native.size);
+    /* Runs of equal values, so run-length has runs to write */
+    for (i = 0; i < npoints; i++)
+      pc_double_to_ptr(native.bytes + i * size, interps[k],
+                       (size == 1 ? 10 : 1100) + 3 * (i / 4));
+    memset(&dim, 0, sizeof(dim));
+    dim.interpretation = interps[k];
+    dim.size = size;
+
+    for (c = 0; c < sizeof(compressions) / sizeof(compressions[0]); c++)
+    {
+      PCBYTES other = other_order_bytes(&native, compressions[c]);
+      uint8_t *wkb = pcalloc(1 + 4 + other.size);
+      uint32_t wsize = other.size;
+      PCBYTES pcb, dec;
+
+      /* Compression byte, then the size in the other byte order */
+      wkb[0] = compressions[c];
+      memcpy(wkb + 1, &wsize, 4);
+      reverse_words(wkb + 1, 4, 4);
+      memcpy(wkb + 5, other.bytes, other.size);
+
+      memset(&pcb, 0, sizeof(pcb));
+      pcb.npoints = npoints;
+      pc_bytes_deserialize(wkb, &dim, &pcb, PC_FALSE, PC_TRUE);
+      dec = pc_bytes_decode(pcb);
+      if (pcb.compression != compressions[c] || dec.size != native.size ||
+          memcmp(dec.bytes, native.bytes, native.size) != 0)
+        nfail++;
+      pc_bytes_free(dec);
+      pc_bytes_free(pcb);
+      pc_bytes_free(other);
+      pcfree(wkb);
+    }
+    pc_bytes_free(native);
+  }
+  CU_ASSERT_EQUAL(nfail, 0);
+}
+
 /*
  * Encode and decode a byte stream. Data matches?
  */
@@ -518,10 +637,13 @@ static void test_uncompressed_filter()
 
 /* REGISTER ***********************************************************/
 
-CU_TestInfo bytes_tests[] = {
-    PC_TEST(test_run_length_encoding), PC_TEST(test_sigbits_encoding),
-    PC_TEST(test_zlib_encoding),       PC_TEST(test_rle_filter),
-    PC_TEST(test_uncompressed_filter), CU_TEST_INFO_NULL};
+CU_TestInfo bytes_tests[] = {PC_TEST(test_run_length_encoding),
+                             PC_TEST(test_sigbits_encoding),
+                             PC_TEST(test_flip_endian_every_dimension),
+                             PC_TEST(test_zlib_encoding),
+                             PC_TEST(test_rle_filter),
+                             PC_TEST(test_uncompressed_filter),
+                             CU_TEST_INFO_NULL};
 
 CU_SuiteInfo bytes_suite = {.pName = "bytes",
                             .pInitFunc = init_suite,
