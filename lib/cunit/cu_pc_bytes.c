@@ -372,6 +372,53 @@ static void test_sigbits_encoding()
 }
 
 /*
+ * Each point of a significant-bits dimension reads in place as written,
+ * however far its offset in bits runs past a word of the dimension.
+ */
+static void test_sigbits_to_ptr_offset()
+{
+  PCBYTES pcb, epcb;
+  uint32_t i;
+  uint8_t bytes8[100], val8;
+  uint16_t *bytes16, val16;
+  uint32_t nfail;
+
+  /* 1-byte values with 4 unique bits: the offset of point 64 is 256 bits */
+  for (i = 0; i < 100; i++)
+    bytes8[i] = i % 13;
+  pcb = initbytes(bytes8, 100, PC_UINT8);
+  epcb = pc_bytes_sigbits_encode(pcb);
+  CU_ASSERT_EQUAL(epcb.bytes[0], 4);
+  nfail = 0;
+  for (i = 0; i < 100; i++)
+  {
+    pc_bytes_sigbits_to_ptr(&val8, epcb, i);
+    if (val8 != bytes8[i])
+      nfail++;
+  }
+  CU_ASSERT_EQUAL(nfail, 0);
+  pc_bytes_free(epcb);
+
+  /* 2-byte values with 13 unique bits: the offset passes 65535 bits */
+  bytes16 = pcalloc(6000 * sizeof(uint16_t));
+  for (i = 0; i < 6000; i++)
+    bytes16[i] = 0x8000 | (i * 7 % 8192);
+  pcb = initbytes((uint8_t *)bytes16, 6000 * 2, PC_UINT16);
+  epcb = pc_bytes_sigbits_encode(pcb);
+  CU_ASSERT_EQUAL(((uint16_t *)epcb.bytes)[0], 13);
+  nfail = 0;
+  for (i = 0; i < 6000; i++)
+  {
+    pc_bytes_sigbits_to_ptr((uint8_t *)&val16, epcb, i);
+    if (val16 != bytes16[i])
+      nfail++;
+  }
+  CU_ASSERT_EQUAL(nfail, 0);
+  pc_bytes_free(epcb);
+  pcfree(bytes16);
+}
+
+/*
  * Encode and decode a byte stream. Data matches?
  */
 static void test_zlib_encoding()
@@ -518,10 +565,13 @@ static void test_uncompressed_filter()
 
 /* REGISTER ***********************************************************/
 
-CU_TestInfo bytes_tests[] = {
-    PC_TEST(test_run_length_encoding), PC_TEST(test_sigbits_encoding),
-    PC_TEST(test_zlib_encoding),       PC_TEST(test_rle_filter),
-    PC_TEST(test_uncompressed_filter), CU_TEST_INFO_NULL};
+CU_TestInfo bytes_tests[] = {PC_TEST(test_run_length_encoding),
+                             PC_TEST(test_sigbits_encoding),
+                             PC_TEST(test_sigbits_to_ptr_offset),
+                             PC_TEST(test_zlib_encoding),
+                             PC_TEST(test_rle_filter),
+                             PC_TEST(test_uncompressed_filter),
+                             CU_TEST_INFO_NULL};
 
 CU_SuiteInfo bytes_suite = {.pName = "bytes",
                             .pInitFunc = init_suite,
