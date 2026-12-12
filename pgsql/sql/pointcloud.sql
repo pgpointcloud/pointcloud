@@ -443,4 +443,13 @@ FROM ( SELECT PC_Patch(PC_MakePoint(1, ARRAY[-1,0,4862413,1])) p ) foo;
 SELECT pc_astext(PC_MakePatch(1, ARRAY[-1,0,5,1, -1,0,6,1, -1,0,7,1]));
 
 
+-- test a dimensional patch of pcid 1 written in big-endian byte order:
+-- big endian, pcid 1, dimensional, 2 points, then X, Y, Z uncompressed
+-- (8 bytes each) and Intensity run-length (runs of 1 point of 6 and of 8)
+SELECT PC_AsText((
+  '0000000001000000010000000200000000080000000200000002'
+  '000000000800000003000000030000000008000000050000000501000000060100060100'
+  '08')::pcpatch);
+
+
 TRUNCATE pointcloud_formats;
